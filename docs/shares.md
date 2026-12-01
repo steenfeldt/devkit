@@ -20,11 +20,12 @@ and put an API token with **Tunnel Write** and **DNS Write** for that domain in
 `image` (the pinned `cloudflared`).
 
 `devkit share` publishes the current worktree's preview (or the one named) at
-`preview-<preview>.<domain>`, or at a fixed name from `hosts` with `--host sso-1`. Change
-the prefix with `"prefix"` (`""` for none); names over the 63-character DNS limit are
-shortened with a short hash. Register
-fixed names once as OAuth callback hosts with Google, GitHub and so on; Google does
-not accept wildcards. Each share is its own tunnel and a `cloudflared` container next to the
+`preview-<preview>.<domain>`, or at a name you choose with `--host team-demo` (one DNS label:
+lowercase letters, digits and hyphens). devkit refuses a name that already has a DNS record it
+did not create. The `hosts` list (`sso-1`, `sso-2`) is offered in the dashboard's share dialog,
+next to **Custom name…**. Change the prefix with `"prefix"` (`""` for none); names over the
+63-character DNS limit are shortened with a short hash. Register fixed names once as OAuth
+callback hosts with Google, GitHub and so on; Google does not accept wildcards. Each share is its own tunnel and a `cloudflared` container next to the
 preview, labelled with it, so the web overview shows it in the preview's group, marked
 public with its URL and time left; `devkit shares` lists them. Running `devkit share`
 again extends the expiry.
@@ -46,12 +47,13 @@ about this machine's leftover tunnels and DNS records older than ten minutes. `d
 --expired` removes both. Whether the token may also create tunnels and DNS records only shows when
 you share.
 
-While shared, the preview’s web service gets `DEVKIT_PUBLIC_URL`. A separate API or
+While shared, the preview's web service gets `DEVKIT_PUBLIC_URL`. A separate API or
 authentication service can opt in by adding the Compose service label
-`devkit.share.public-url: "true"` under `labels`. Devkit recreates participating
+`devkit.share.public-url: "true"` under `labels`. devkit recreates participating
 services with the selected HTTPS origin on share and removes it on unshare or expiry.
-Read it at startup to configure exact allowed hosts and trusted origins. For an
-existing saved preview, apply the label with the preview rebuild workflow first. Let the app accept that host,
+Read it at startup to configure exact allowed hosts and trusted origins. A live preview keeps
+the Compose setup it was created with, so the label takes effect once it is destroyed and
+created again, which starts its data over. Let the app accept that host,
 e.g. Django's `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`, and build absolute URLs
 and OAuth callbacks from it. A share is public: anyone with the link can open it.
 Prefer review previews; a live preview may run with debug pages on.

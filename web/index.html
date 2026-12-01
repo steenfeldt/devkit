@@ -256,6 +256,9 @@ button.danger { color: var(--bad); }
 .form label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
 .form input, .form select { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; }
 .form .row { display: flex; gap: 8px; justify-content: flex-end; }
+.form label[hidden] { display: none; }
+.custom-host { display: flex; align-items: center; gap: 4px; }
+.custom-host input { flex: 1; min-width: 0; }
 .form .note { font-size: 12.5px; color: var(--muted); margin: 0; }
 .form .err { color: var(--bad); font-size: 12.5px; min-height: 1em; margin: 0; }
 button.primary { color: var(--bg); background: var(--accent); border-color: var(--accent); }
@@ -701,7 +704,9 @@ function shareForm(preview) {
   const sh = session.share;
   const own = `${sh.prefix}${preview}.${sh.domain}`;
   return `<p class="note">Anyone with the link can open it until it expires. The app restarts once to learn its public address.</p>
-    <label>Address<select id="act-host"><option value="">${esc(own)}</option>${sh.hosts.map(h => `<option value="${esc(h)}">${esc(h)}.${esc(sh.domain)}</option>`).join("")}</select></label>
+    <label>Address<select id="act-host"><option value="">${esc(own)}</option>${sh.hosts.map(h => `<option value="${esc(h)}">${esc(h)}.${esc(sh.domain)}</option>`).join("")}<option value="*">Custom name…</option></select></label>
+    <label id="act-custom" hidden>Name<span class="custom-host"><input id="act-name" maxlength="63" pattern="[a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?" placeholder="team-demo"
+      title="Lowercase letters, digits and hyphens; starts and ends with a letter or digit" autocapitalize="off" spellcheck="false" disabled required><span class="host-domain">.${esc(sh.domain)}</span></span></label>
     <label>Hours (1–${sh.max_hours})<input type="number" id="act-hours" min="1" max="${sh.max_hours}" value="${sh.default_hours}" required></label>`;
 }
 
@@ -715,8 +720,21 @@ async function handleAct(button) {
   if (action === "gc") return ask({title: "Clean up", ok: "Remove", danger: true,
     body: `<p class="note">Destroys the previews whose worktree is gone in ${esc(home(target.repo.replace(/\/\.git$/, "")))}, with their data.</p>`,
     submit: () => run({action, ...target, confirm: "remove"})});
-  if (action === "share") return ask({title: `Share ${target.preview}`, ok: "Share", body: shareForm(target.preview),
-    submit: () => run({action, ...target, host: $("act-host").value, hours: Number($("act-hours").value)})});
+  if (action === "share") {
+    ask({title: `Share ${target.preview}`, ok: "Share", body: shareForm(target.preview),
+      submit: () => {
+        const host = $("act-host").value === "*" ? $("act-name").value : $("act-host").value;
+        return run({action, ...target, host, hours: Number($("act-hours").value)});
+      }});
+    // A custom name is typed in; the field only takes part when "Custom name…" is chosen.
+    $("act-host").onchange = () => {
+      const custom = $("act-host").value === "*";
+      $("act-custom").hidden = !custom;
+      $("act-name").disabled = !custom;
+      if (custom) $("act-name").focus();
+    };
+    return;
+  }
   const error = await run({action, ...target});
   if (error) alert(error);
 }

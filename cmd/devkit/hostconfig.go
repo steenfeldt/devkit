@@ -232,7 +232,7 @@ type shareConfig struct {
 	Token        *secretSource `json:"token"`         // API token (Tunnel Write + DNS Write); default the file below
 	TokenFile    string        `json:"token_file"`    // older form of token.file
 	Prefix       *string       `json:"prefix"`        // put before the preview ID in its share name; default "preview-"
-	Hosts        []string      `json:"hosts"`         // fixed names under the domain, assignable with --host
+	Hosts        []string      `json:"hosts"`         // suggested names under the domain for the dashboard; --host takes any label
 	Image        string        `json:"image"`         // cloudflared image
 	DefaultHours int           `json:"default_hours"` // share lifetime when --hours is not given
 	MaxHours     int           `json:"max_hours"`     // longest lifetime --hours may ask for
