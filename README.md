@@ -116,11 +116,12 @@ software; `devkit setup` configures the rest of the host from your answers.
 | `devkit version` | Show which devkit release or commit this is (the dashboard's footer shows it too) |
 | `devkit proxy up` | Write Traefik's configuration from the host config and start or update it |
 | `devkit live` | Start/resume current workspace's live preview |
+| `devkit rebuild` | Rebuild the live preview from the current Compose files and Dockerfiles; keeps its data |
 | `devkit review HEAD` | Clean checkout, checks, image build, isolated review runtime |
 | `devkit exec [-s service] <cmd>` | Run a command in this worktree's live web container (or another service's), as your user |
-| `devkit logs [-s service] [-f]` | Show (or follow) this worktree's live web log (or another service's) |
+| `devkit logs [--preview ID] [-s service] [--tail N] [--since 10m] [-f]` | Show (or follow) this worktree's live web log, also when stopped (or another preview's or service's) |
 | `devkit web` | Serve the dashboard (see [Dashboard](docs/dashboard.md)); `devkit web password` enables its actions |
-| `devkit ls` | Preview IDs, modes, web health/status, source commits and URLs |
+| `devkit ls [--json]` | Preview IDs, modes, web health/status, source commits and URLs |
 | `devkit stop [preview]` | Stop containers; retain data |
 | `devkit start [preview]` | Resume saved configuration; retain data |
 | `devkit destroy [preview]` | Remove containers/networks and disposable named volumes |
@@ -129,9 +130,9 @@ software; `devkit setup` configures the rest of the host from your answers.
 | `devkit publish HEAD` | Run the project's `publish` hook with the reviewed image ID |
 | `devkit share [preview] [--host NAME] [--hours N]` | Make a running preview public until it expires (see [Public shares](docs/shares.md)) |
 | `devkit unshare [preview]` | End a public share; `--expired` removes all expired ones and leftovers |
-| `devkit shares` | List public shares, their URLs and expiry |
+| `devkit shares [--json]` | List public shares, their URLs and expiry |
 | `devkit pair [--json]` | A one-time link, code and QR code to connect a phone or computer to T3 Code, valid 10 minutes |
-| `devkit history [preview] [-n N]` | What devkit did on this host and who did it, newest last (default 30 events) |
+| `devkit history [preview] [-n N] [--json]` | What devkit did on this host and who did it, newest last (default 30 events) |
 
 Run lifecycle commands inside the owning Git repository; `ls` works anywhere. See
 [Previews](docs/previews.md) for what each command does to a preview and its data.

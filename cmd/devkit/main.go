@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -22,13 +24,16 @@ commands:
   version              show which devkit release or commit this is
   proxy up             write Traefik's configuration from the host config and start or update it
   live                 start or resume a preview of working files
+  rebuild              rebuild this worktree's live preview from its current Compose files and Dockerfiles;
+                       data, media ports and an active share are kept
   review [commit]      fresh build from a committed version (default HEAD)
   publish [commit]     publish an existing reviewed image through the project publish hook
   exec [-s SERVICE] <command...>
                        run a command in this worktree's live web container (or SERVICE's)
-  logs [-s SERVICE] [-f]
-                       show this worktree's live web log, or SERVICE's (-f, --follow to follow it)
-  ls                   list managed previews, including stopped ones
+  logs [--preview ID] [-s SERVICE] [--tail N] [--since TIME] [-f]
+                       show the web log of this worktree's live preview (or of ID), or SERVICE's;
+                       --tail N lines (default 200, or all), --since 10m or a timestamp, -f to follow
+  ls [--json]          list managed previews, including stopped ones
   web [--host H] [--port P]
                        serve the web overview (default 127.0.0.1 and the configured port, 3780)
   web password         set the password that lets the web overview run actions
@@ -37,9 +42,9 @@ commands:
   share [preview] [--host NAME] [--hours N]
                        make a running preview public through a Cloudflare tunnel until it expires
   unshare [preview]    end a preview's public share (--expired: every expired share, plus leftovers)
-  shares               list public shares
+  shares [--json]      list public shares
   pair [--json]        pair a device with T3 Code: a one-time link and QR code, valid 10 minutes
-  history [preview] [-n N]
+  history [preview] [-n N] [--json]
                        show what devkit did on this host, newest last (default the last 30 events)
   start [preview]      resume a stopped preview; data is retained
   stop [preview]       stop a preview's containers; data is retained
@@ -67,6 +72,9 @@ func main() {
 	}
 	os.Exit(code)
 }
+
+// sinceValue is what docker logs --since takes: a duration (10m, 1h30m) or a timestamp.
+var sinceValue = regexp.MustCompile(`^[0-9][0-9A-Za-z:.+-]*$`)
 
 type helpRequested struct{}
 
@@ -183,6 +191,11 @@ func dispatch(args []string) (int, error) {
 			return 2, usageError("live takes no arguments")
 		}
 		return 0, noted("live", "", preparePreview("live", ""))
+	case "rebuild":
+		if err := parse(flags(command), rest); err != nil {
+			return 2, err
+		}
+		return 0, noted("rebuild", "", rebuildPreview())
 	case "review", "publish":
 		ref, err := optionalArg(command, rest)
 		if err != nil {
@@ -223,15 +236,26 @@ func dispatch(args []string) (int, error) {
 		set.BoolVar(follow, "f", false, "")
 		service := set.String("service", "", "")
 		set.StringVar(service, "s", "", "")
+		preview := set.String("preview", "", "")
+		tail := set.String("tail", "200", "")
+		since := set.String("since", "", "")
 		if err := parse(set, rest); err != nil {
 			return 2, err
 		}
-		return 0, logs(*service, *follow)
+		if n, err := strconv.Atoi(*tail); *tail != "all" && (err != nil || n < 1) {
+			return 2, usageError("--tail takes a number of lines or all")
+		}
+		if *since != "" && !sinceValue.MatchString(*since) {
+			return 2, usageError("--since takes a duration such as 10m or 2h, or a timestamp")
+		}
+		return 0, logs(*preview, *service, *follow, *tail, *since)
 	case "ls":
-		if err := parse(flags(command), rest); err != nil {
+		set := flags(command)
+		asJSON := set.Bool("json", false, "")
+		if err := parse(set, rest); err != nil {
 			return 2, err
 		}
-		return 0, listing()
+		return 0, listing(*asJSON)
 	case "web":
 		if len(rest) > 0 && rest[0] == "password" {
 			if len(rest) > 1 {
@@ -303,10 +327,12 @@ func dispatch(args []string) (int, error) {
 		}
 		return 0, noted("unshare", name, unsharePreview(name))
 	case "shares":
-		if err := parse(flags(command), rest); err != nil {
+		set := flags(command)
+		asJSON := set.Bool("json", false, "")
+		if err := parse(set, rest); err != nil {
 			return 2, err
 		}
-		return 0, listShares()
+		return 0, listShares(*asJSON)
 	case "pair":
 		set := flags(command)
 		asJSON := set.Bool("json", false, "")
@@ -315,10 +341,11 @@ func dispatch(args []string) (int, error) {
 		}
 		return 0, noted("pair", "", pair(*asJSON))
 	case "history":
-		positional, values, err := splitArgs(rest, map[string]bool{"-n": true}, nil)
+		positional, values, err := splitArgs(rest, map[string]bool{"-n": true}, map[string]bool{"--json": true})
 		if err != nil {
 			return 2, err
 		}
+		_, asJSON := values["--json"]
 		name, err := optionalArg(command, positional)
 		if err != nil {
 			return 2, err
@@ -329,7 +356,7 @@ func dispatch(args []string) (int, error) {
 				return 2, usageError("-n takes a whole number of events")
 			}
 		}
-		return 0, showHistory(name, limit)
+		return 0, showHistory(name, limit, asJSON)
 	case "start", "stop", "destroy":
 		name, err := optionalArg(command, rest)
 		if err != nil {

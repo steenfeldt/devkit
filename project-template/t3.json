@@ -2,6 +2,7 @@
   "$schema": "https://t3.codes/schema/t3.json",
   "scripts": [
     { "name": "Live preview", "command": "devkit live", "icon": "play" },
+    { "name": "Rebuild preview", "command": "devkit rebuild", "icon": "build" },
     { "name": "Review HEAD", "command": "devkit review HEAD", "icon": "build" },
     { "name": "Logs", "command": "devkit logs -f", "icon": "debug" },
     { "name": "Stop preview", "command": "devkit stop", "icon": "configure" }

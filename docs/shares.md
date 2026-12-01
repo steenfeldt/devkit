@@ -52,8 +52,7 @@ authentication service can opt in by adding the Compose service label
 `devkit.share.public-url: "true"` under `labels`. devkit recreates participating
 services with the selected HTTPS origin on share and removes it on unshare or expiry.
 Read it at startup to configure exact allowed hosts and trusted origins. A live preview keeps
-the Compose setup it was created with, so the label takes effect once it is destroyed and
-created again, which starts its data over. Let the app accept that host,
+the Compose setup it was created with, so run `devkit rebuild` after adding the label. Let the app accept that host,
 e.g. Django's `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`, and build absolute URLs
 and OAuth callbacks from it. A share is public: anyone with the link can open it.
 Prefer review previews; a live preview may run with debug pages on.

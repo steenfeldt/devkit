@@ -67,14 +67,14 @@ func hasBuild(project map[string]any) bool {
 	return false
 }
 
-func composeUp(path string, project map[string]any) error {
+func composeUp(path string, project map[string]any, extra ...string) error {
 	timeout := "120"
 	for _, s := range object(project, "services") {
 		if t := str(object(asObject(s), "labels"), "devkit.wait-timeout"); t != "" {
 			timeout = t
 		}
 	}
-	return composeRun(path, "up", "-d", "--wait", "--wait-timeout", timeout)
+	return composeRun(path, append([]string{"up", "-d", "--wait", "--wait-timeout", timeout}, extra...)...)
 }
 
 var composeRun = func(path string, args ...string) error {
@@ -240,7 +240,13 @@ func expose(service map[string]any, router, target, rule, port string) {
 	}
 }
 
-func preparePreview(mode, ref string) (err error) {
+func preparePreview(mode, ref string) error { return makePreview(mode, ref, false) }
+
+// rebuildPreview renders the current worktree's live preview again from its Compose files, rebuilds
+// its images and recreates what changed. Named volumes, media ports and an active share are kept.
+func rebuildPreview() error { return makePreview("live", "", true) }
+
+func makePreview(mode, ref string, rebuild bool) (err error) {
 	root, common, err := repository()
 	if err != nil {
 		return err
@@ -286,6 +292,9 @@ func preparePreview(mode, ref string) (err error) {
 		return err
 	}
 	exists := isFile(path)
+	if rebuild && !exists {
+		return fail("This worktree has no live preview yet; run devkit live.")
+	}
 	previous := ""
 	if exists {
 		previous = saved[name]["devkit.worktree"]
@@ -300,8 +309,8 @@ func preparePreview(mode, ref string) (err error) {
 		}
 		// The branch moved to a new worktree: re-render the source mount, keep the data volumes.
 		fmt.Fprintf(os.Stderr, "Rebinding %s from removed worktree %s.\n", name, previous)
-	} else if exists {
-		// Reusing a preview never reseeds or rebuilds it. Destroy explicitly first.
+	} else if exists && !rebuild {
+		// Reusing a preview never reseeds or rebuilds it; devkit rebuild does.
 		if err := up(path); err != nil {
 			return err
 		}
@@ -397,29 +406,63 @@ func preparePreview(mode, ref string) (err error) {
 	} else if _, err := hook(root, cfg, "prepare", env); err != nil {
 		return err
 	}
+	// Until the new images are built, a failure leaves an existing preview's saved configuration as it was.
+	var before []byte
+	if exists {
+		if before, err = os.ReadFile(path); err != nil {
+			return err
+		}
+	}
+	restore := func(err error) error {
+		if before != nil {
+			if werr := os.WriteFile(path, before, 0o600); werr != nil {
+				return fmt.Errorf("%w; restoring %s also failed: %v", err, path, werr)
+			}
+		}
+		return err
+	}
 	resolved, err := savePreviewCompose(root, cfg, mode, env, metadata, path)
 	if err != nil {
-		return err
+		return restore(err)
+	}
+	if exists {
+		// A shared preview keeps its public address.
+		s, shared, err := shareFor(name)
+		if err != nil {
+			return restore(err)
+		}
+		if shared {
+			if err := setPublicURL(common, name, s.URL, false); err != nil {
+				return restore(err)
+			}
+		}
 	}
 	// A new preview builds its images from the current files: a destroyed preview of the same name
 	// leaves its images behind, and up alone would reuse them. Resuming never rebuilds.
 	if hasBuild(resolved) {
 		if err := composeRun(path, "build"); err != nil {
-			return err
+			return restore(err)
 		}
 	}
-	if err := composeUp(path, resolved); err != nil {
+	var extra []string
+	if exists {
+		// Services removed from the Compose files go; their named volumes stay until destroy.
+		extra = append(extra, "--remove-orphans")
+	}
+	if err := composeUp(path, resolved, extra...); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "https://"+host)
 	fmt.Fprintf(stdout, "preview=%s mode=%s commit=%s\n", name, mode, commit)
-	detail := "created at " + shortID(commit)
-	if previous != "" {
+	action, detail := mode, "created at "+shortID(commit)
+	if rebuild {
+		action, detail = "rebuild", "rebuilt at "+shortID(commit)
+	} else if previous != "" {
 		detail = "moved from removed worktree " + previous
 	} else if mode == "review" {
 		detail = "built " + shortID(commit)
 	}
-	record(event{Action: mode, Preview: name, Worktree: source, Detail: detail, OK: true})
+	record(event{Action: action, Preview: name, Worktree: source, Detail: detail, OK: true})
 	return nil
 }
 
@@ -567,13 +610,25 @@ func liveHead(labels map[string]string, treesByRepo map[string][]worktree) strin
 	return head
 }
 
-func listing() error {
+// listedPreview is a row of devkit ls; --json prints these.
+type listedPreview struct {
+	Preview  string `json:"preview"`
+	Project  string `json:"project"`
+	Mode     string `json:"mode"`
+	Status   string `json:"status"`
+	Commit   string `json:"commit"`
+	Branch   string `json:"branch,omitempty"`
+	Worktree string `json:"worktree,omitempty"`
+	URL      string `json:"url"`
+}
+
+func listing(asJSON bool) error {
 	containers, err := dockerContainers()
 	if err != nil {
 		return err
 	}
 	seen, trees := map[string]bool{}, map[string][]worktree{}
-	fmt.Fprintln(stdout, "PREVIEW\tMODE\tSTATUS\tCOMMIT\tURL")
+	rows := []listedPreview{}
 	for _, c := range containers {
 		labels := c.Config.Labels
 		if !isWeb(labels) || seen[labels["devkit.preview"]] {
@@ -584,10 +639,25 @@ func listing() error {
 		if commit == "" {
 			commit = labels["devkit.commit"]
 		}
-		fmt.Fprintln(stdout, strings.Join([]string{labels["devkit.preview"], labels["devkit.mode"],
-			containerStatus(c.State), commit[:min(12, len(commit))], labels["devkit.url"]}, "\t"))
+		rows = append(rows, listedPreview{labels["devkit.preview"], labels["devkit.project"], labels["devkit.mode"],
+			containerStatus(c.State), commit, labels["devkit.branch"], labels["devkit.worktree"], labels["devkit.url"]})
+	}
+	if asJSON {
+		return printJSON(rows)
+	}
+	fmt.Fprintln(stdout, "PREVIEW\tMODE\tSTATUS\tCOMMIT\tURL")
+	for _, r := range rows {
+		fmt.Fprintln(stdout, strings.Join([]string{r.Preview, r.Mode, r.Status, shortID(r.Commit), r.URL}, "\t"))
 	}
 	return nil
+}
+
+// printJSON writes a command's --json output.
+func printJSON(value any) error {
+	encoder := json.NewEncoder(stdout)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(value)
 }
 
 func publish(ref string) error {
@@ -699,16 +769,42 @@ func execLive(service string, command []string) (int, error) {
 	return 0, nil
 }
 
-func logs(service string, follow bool) error {
-	root, _, err := repository()
+// logs shows a preview container's log: by default the web service of this worktree's live preview,
+// running or not, so a crashed app can still be read.
+func logs(preview, service string, follow bool, tail, since string) error {
+	if preview == "" {
+		root, common, err := repository()
+		if err != nil {
+			return err
+		}
+		cfg, err := loadConfig(root)
+		if err != nil {
+			return err
+		}
+		_, identity, err := liveIdentity(root)
+		if err != nil {
+			return err
+		}
+		saved, err := savedPreviews(common)
+		if err != nil {
+			return err
+		}
+		if preview = findSaved(saved, cfg.Project, "live", identity); preview == "" {
+			return fail("This worktree has no live preview. Run devkit live, or pass --preview ID.")
+		}
+	}
+	var svc *string
+	if service != "" {
+		svc = &service
+	}
+	id, err := previewContainer(preview, svc)
 	if err != nil {
 		return err
 	}
-	id, err := liveService(root, service)
-	if err != nil {
-		return err
+	args := []string{"docker", "logs", "--tail", tail}
+	if since != "" {
+		args = append(args, "--since", since)
 	}
-	args := []string{"docker", "logs", "--tail", "200"}
 	if follow {
 		args = append(args, "--follow")
 	}

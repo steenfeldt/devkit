@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -164,14 +165,22 @@ func shortHome(path string) string {
 	return path
 }
 
-// showHistory is devkit history: recent events, oldest first so the newest ends up next to the prompt.
-func showHistory(preview string, limit int) error {
+// showHistory is devkit history: recent events, oldest first so the newest ends up next to the prompt
+// (in --json too).
+func showHistory(preview string, limit int, asJSON bool) error {
 	if preview != "" && !previewID.MatchString(preview) {
 		return fail("Use an exact preview ID from devkit ls.")
 	}
 	events, err := readHistory(preview, limit)
 	if err != nil {
 		return err
+	}
+	if asJSON {
+		slices.Reverse(events)
+		if events == nil {
+			events = []event{}
+		}
+		return printJSON(events)
 	}
 	if len(events) == 0 {
 		fmt.Fprintln(stdout, "No history yet.")

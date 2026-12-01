@@ -697,7 +697,7 @@ func TestLsShowsLiveWorktreeCommitAndStoppedState(t *testing.T) {
 		previewOf("demo-main-abc1234", "review", false, "unhealthy")))
 	var buf bytes.Buffer
 	swap[io.Writer](t, &stdout, &buf)
-	if err := listing(); err != nil {
+	if err := listing(false); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")[1:]

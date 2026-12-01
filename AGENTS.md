@@ -87,8 +87,7 @@ old names are dropped on purpose.
 
 - `devkit live` does not re-read Compose files for an existing preview. It reuses
   the rendered `<git-common-dir>/devkit/runs/<preview>/compose.json`. To pick up
-  Compose changes, edit that file or destroy and recreate the preview (which
-  deletes its data).
+  Compose or Dockerfile changes, run `devkit rebuild` in its worktree (keeps its data).
 - Do not re-enable T3's Tailscale Serve on 443. Traefik owns that listener.
 - Credentials (`~/.config/devkit/dns-token`, `cloudflare-token`, or whatever source the
   host config names) are private host files and must never be committed. Tests set

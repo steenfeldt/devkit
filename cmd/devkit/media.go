@@ -243,15 +243,31 @@ func savePreviewCompose(root string, cfg projectConfig, mode string, env []strin
 	if err != nil {
 		return nil, err
 	}
+	var kept map[string]int
 	for _, lease := range leases {
+		// Rendering an existing preview again (rebuild, moved worktree) keeps its ports.
+		if lease.Compose == resolve(path) && lease.IP == ip {
+			kept = lease.Ports
+			continue
+		}
 		// Reserve across IP changes as well, keeping allocations simple and stable.
 		for _, port := range lease.Ports {
 			used[port] = true
 		}
 	}
-	allocated, err := allocateMediaPorts(ip, cfg.MediaPorts, used)
-	if err != nil {
-		return nil, err
+	allocated := map[string]int{}
+	for _, p := range cfg.MediaPorts {
+		port, ok := kept[p.Name]
+		if !ok {
+			allocated = nil
+			break
+		}
+		allocated[p.Name] = port
+	}
+	if allocated == nil {
+		if allocated, err = allocateMediaPorts(ip, cfg.MediaPorts, used); err != nil {
+			return nil, err
+		}
 	}
 	variables := map[string]string{"DEVKIT_MEDIA_IP": ip}
 	for _, p := range cfg.MediaPorts {

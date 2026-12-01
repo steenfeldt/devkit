@@ -76,6 +76,21 @@ def main():
             assert "<strong>1</strong>" in request(a, "POST")
             assert "<strong>0</strong>" in request(b)
             print("PASS: simultaneous live previews, slug collision avoidance, independent data", flush=True)
+            compose = paths[0] / "compose.live.yaml"
+            compose.write_text(compose.read_text().replace("DATA_DIR: /data", "DATA_DIR: /data\n      REBUILT: \"yes\""))
+            run(CLI, "live", cwd=paths[0])
+            assert web(project, "try/a")["Id"] == a["Id"], "live re-rendered an existing preview"
+            run(CLI, "rebuild", cwd=paths[0])
+            rebuilt = web(project, "try/a")
+            assert rebuilt["Id"] != a["Id"] and "REBUILT=yes" in rebuilt["Config"]["Env"]
+            assert rebuilt["Config"]["Labels"]["devkit.url"] == a["Config"]["Labels"]["devkit.url"]
+            assert "<strong>1</strong>" in request(rebuilt)
+            assert "<strong>0</strong>" in request(b)
+            a = rebuilt
+            run(CLI, "logs", "--tail", "5", cwd=paths[0], capture=True)
+            listed = json.loads(run(CLI, "ls", "--json", capture=True))
+            assert {r["branch"] for r in listed if r["project"] == project} == {"try/a", "try-a"}
+            print("PASS: rebuild picks up Compose changes and keeps the URL and data; logs, ls --json", flush=True)
             run("git", "add", "message.txt", cwd=paths[0])
             run("git", "commit", "-m", "Review version", cwd=paths[0])
             run(CLI, "review", "HEAD", cwd=paths[0])

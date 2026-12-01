@@ -19,15 +19,16 @@ CLAUDE.md) and fill in "This project" for it.
   you need one.
 - The live preview mounts the worktree's files, so edits show up as the app's own
   reload allows. It does not rebuild images: after changing a Dockerfile, dependencies
-  or Compose files, ask before running `devkit destroy` then `devkit live`, because
-  destroy deletes the preview's data.
-- Read logs with `devkit logs` (the last 200 lines). Never use `devkit logs -f`: it
-  does not return.
+  or Compose files, run `devkit rebuild`. It keeps the preview's data; if it fails,
+  the preview stays as it was.
+- Read logs with `devkit logs` (the last 200 lines, also from a crashed container);
+  `--since 10m`, `--tail N` and `-s <service>` narrow it down. Never use
+  `devkit logs -f`: it does not return.
 - To hand work over for review: commit, then run `devkit review HEAD`. It builds from
   the committed files only, so uncommitted changes are not in it. Report the URL it
   prints and the full commit SHA.
 - `devkit ls` lists previews and their URLs; `devkit history -n 10` shows what devkit
-  did recently, including failures.
+  did recently, including failures. Both take `--json`.
 
 Ask first, and only do when asked:
 

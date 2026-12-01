@@ -498,10 +498,23 @@ func sweepOrphans(cfg shareConfig, grace time.Duration) ([]string, error) {
 	return removed, nil
 }
 
-func listShares() error {
+func listShares(asJSON bool) error {
 	shares, err := allShares()
 	if err != nil {
 		return err
+	}
+	if asJSON {
+		type listedShare struct {
+			Preview string    `json:"preview"`
+			URL     string    `json:"url"`
+			Expires time.Time `json:"expires"`
+			Fixed   bool      `json:"fixed"`
+		}
+		rows := []listedShare{}
+		for _, s := range shares {
+			rows = append(rows, listedShare{s.Preview, s.URL, s.Expires.UTC(), s.Fixed})
+		}
+		return printJSON(rows)
 	}
 	fmt.Fprintln(stdout, "PREVIEW\tURL\tEXPIRES\tHOST")
 	for _, s := range shares {
